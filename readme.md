@@ -1,45 +1,65 @@
- Sistema PDV (Ponto de Venda) em Python
+# Sistema PDV (Ponto de Venda) em Python
 
-Um sistema de Ponto de Venda (PDV) desenvolvido em Python puro, utilizando Programação Orientada a Objetos (POO) e uma interface de linha de comando (CLI) robusta e segura contra erros de digitação.
+Sistema de Ponto de Venda (PDV) feito em Python puro, usando Programação Orientada a Objetos (POO) e uma interface de linha de comando (CLI) protegida contra erros de digitação.
 
- Funcionalidades
+## Funcionalidades
 
-- Cadastros Completos:** Gerenciamento de Produtos, Clientes e Vendedores.
-- Validação de Dados:** Prevenção contra duplicidade (ex: CPFs duplicados) e erros de tipo nas entradas do usuário.
-- Carrinho de Compras Interativo: Adição de múltiplos itens por venda com validação em tempo real do estoque disponível.
-- Controle Automático de Estoque: A baixa no estoque ocorre estritamente no momento da finalização da venda.
-- Regras de Negócio Automatizadas:
-  - Cálculo automático de impostos (25% sobre o subtotal).
-  - Cálculo de comissão de vendedores (5% sobre o subtotal dos produtos).
-  - Congelamento do preço unitário no item da venda, garantindo histórico preciso mesmo se o preço do produto mudar futuramente.
-- Emissão de Documentos e Relatórios:
-  - Geração automática de recibos formatados salvos na pasta `recibos/`.
-  - Relatório detalhado de estoque com alertas visuais (`<< ESTOQUE BAIXO`).
-  - Relatório financeiro de vendas e faturamento total.
-  - Relatório de comissões acumuladas por vendedor.
+- **Cadastros:** produtos, clientes e vendedores.
+- **Validação de dados:**
+  - CPF validado pelos dígitos verificadores e guardado só com números (`111.444.777-35` e `11144477735` são o mesmo cliente, sem duplicar).
+  - Preço positivo, estoque não negativo e entradas numéricas seguras.
+- **Carrinho de compras:** adicionar e remover itens, com validação de estoque em tempo real, e cancelar a venda a qualquer momento.
+- **Controle automático de estoque:** a baixa acontece só quando a venda é finalizada.
+- **Regras de negócio:**
+  - Imposto de 25% sobre o subtotal.
+  - Comissão de 5% para o vendedor, sobre o subtotal dos produtos.
+  - Preço unitário congelado no item, para o histórico continuar certo mesmo se o preço mudar depois.
+  - Valores em `Decimal` com arredondamento de centavos (sem os erros de `float`).
+- **Recibos e relatórios:**
+  - Recibo salvo na pasta `recibos/`, com data e hora no nome do arquivo (um recibo nunca apaga outro).
+  - CPF mascarado no recibo (`***.444.777-**`), seguindo boas práticas da LGPD.
+  - Relatório de estoque com alerta `<< ESTOQUE BAIXO`.
+  - Relatório de vendas com faturamento e impostos.
+  - Relatório de comissões por vendedor.
+- **Dados salvos:** cadastros e vendas ficam no arquivo `dados.json` e continuam lá quando o programa é aberto de novo.
 
- Tecnologias Utilizadas
-- Python 3.x
-- Módulos nativos utilizados:
-  - `os` (para manipulação de diretórios e arquivos de recibos)
-  - `datetime` (para carimbo de data e hora nas transações)
+## Tecnologias
 
+- Python 3.8 ou superior
+- Só módulos nativos: `json`, `os`, `datetime`, `decimal` e `unittest` (testes)
 
- Arquitetura do Sistema
+## Arquitetura
 
-O código está dividido em 5 camadas lógicas principais:
-1 constantes: Centralização das regras de negócio (`ALIQUOTA_IMPOSTO`, `PERCENTUAL_COMISSAO`, `ESTOQUE_MINIMO`, etc.).
-2. Classes de Dados: Entidades do mundo real (`Produto`, `Cliente`, `Vendedor`, `ItemVenda`, `Venda`).
-3. Classe PDV: O "cérebro" do sistema, responsável por gerenciar os dicionários de cadastros, histórico de vendas e operações.
-4.Funções de Entrada: Leituras seguras (`ler_texto`, `ler_inteiro`, `ler_decimal`) que evitam quebras no programa por entradas inválidas.
-5. Menu / Interface: Loop principal em CLI com opções para interagir com o sistema.
+O código (`a3.py`) está dividido em 6 partes:
 
- Como Executar o Projeto
+1. **Constantes:** regras de negócio em um só lugar (`ALIQUOTA_IMPOSTO`, `PERCENTUAL_COMISSAO`, `ESTOQUE_MINIMO` etc.).
+2. **Funções úteis:** arredondamento de dinheiro e tratamento de CPF (limpar, validar, formatar e mascarar).
+3. **Classes de dados:** `Produto`, `Cliente`, `Vendedor`, `ItemVenda` e `Venda`.
+4. **Classe PDV:** o "cérebro" do sistema. Guarda os cadastros e o histórico, executa as operações e salva e carrega o `dados.json`.
+5. **Funções de entrada:** `ler_texto`, `ler_inteiro` e `ler_decimal`, que não deixam o programa quebrar com entradas inválidas.
+6. **Menu:** loop principal da interface de texto.
 
-1. Certifique-se de ter o Python 3.x instalado em sua máquina.
-2. Baixe ou copie o código para um arquivo chamado `pdv.py`.
-3. Abra o terminal (prompt de comando) na pasta onde o arquivo foi salvo.
-4. Execute o comando:
+## Como executar
 
-bash
-python pdv.py
+```bash
+python a3.py
+```
+
+Dica: use a opção **8** para carregar dados de exemplo (só funciona com o sistema vazio).
+
+No carrinho, digite:
+
+| Entrada     | Ação                         |
+|-------------|------------------------------|
+| `2`         | adiciona o produto 2         |
+| `-2`        | remove o produto 2           |
+| `0`         | finaliza a venda             |
+| `C`         | cancela a venda              |
+
+Para começar do zero, apague o arquivo `dados.json`.
+
+## Testes
+
+```bash
+python -m unittest test_a3.py -v
+```

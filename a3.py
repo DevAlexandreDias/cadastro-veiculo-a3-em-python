@@ -9,37 +9,90 @@ Requisitos do projeto:
 
 Como o sistema está organizado (visão geral da lógica):
   1. CONSTANTES      -> valores das regras de negócio (5%, 25%, estoque mínimo)
-  2. CLASSES         -> Produto, Cliente, Vendedor, ItemVenda, Venda
+  2. FUNÇÕES ÚTEIS   -> dinheiro (Decimal) e CPF (limpar, validar, mascarar)
+  3. CLASSES         -> Produto, Cliente, Vendedor, ItemVenda, Venda
                         (cada classe representa uma "coisa" do mundo real)
-  3. CLASSE PDV      -> o "cérebro": guarda os cadastros e executa as operações
-  4. FUNÇÕES DE ENTRADA -> leitura segura do que o usuário digita
-  5. MENU            -> interface de texto que chama as funções do PDV
+  4. CLASSE PDV      -> o "cérebro": guarda os cadastros, executa as operações
+                        e salva tudo em um arquivo JSON
+  5. FUNÇÕES DE ENTRADA -> leitura segura do que o usuário digita
+  6. MENU            -> interface de texto que chama as funções do PDV
 """
 
+import json
 import os
 from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 # ============================================================
 # 1. CONSTANTES (regras de negócio)
 # ============================================================
 # Ficam no topo para que, se a regra mudar, alteremos em UM só lugar.
-ALIQUOTA_IMPOSTO = 0.25      # 25% de imposto sobre o valor da venda
-PERCENTUAL_COMISSAO = 0.05   # 5% de comissão para o vendedor
-ESTOQUE_MINIMO = 5           # abaixo (ou igual) a isso, o relatório avisa
-PASTA_RECIBOS = "recibos"    # pasta onde os recibos .txt serão salvos
+# Usamos Decimal (e não float) porque float erra em contas com dinheiro:
+#   0.1 + 0.2 em float = 0.30000000000000004
+ALIQUOTA_IMPOSTO = Decimal("0.25")      # 25% de imposto sobre o valor da venda
+PERCENTUAL_COMISSAO = Decimal("0.05")   # 5% de comissão para o vendedor
+ESTOQUE_MINIMO = 5                      # abaixo (ou igual) a isso, o relatório avisa
+PASTA_RECIBOS = "recibos"               # pasta onde os recibos .txt serão salvos
+ARQUIVO_DADOS = "dados.json"            # arquivo onde os cadastros e vendas ficam salvos
 
 
 # ============================================================
-# 2. CLASSES DE DADOS
+# 2. FUNÇÕES ÚTEIS (dinheiro e CPF)
+# ============================================================
+def arredondar(valor):
+    """Arredonda para 2 casas decimais (centavos), do jeito do comércio."""
+    return Decimal(valor).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def limpar_cpf(cpf):
+    """Deixa só os números: '111.444.777-35' -> '11144477735'."""
+    return "".join(c for c in cpf if c.isdigit())
+
+
+def cpf_valido(cpf):
+    """
+    Confere se o CPF é válido pelos dígitos verificadores.
+    Recebe o CPF já limpo (só números).
+    """
+    if len(cpf) != 11 or cpf == cpf[0] * 11:   # ex.: 111.111.111-11 é inválido
+        return False
+    for posicao in (9, 10):                    # calcula o 1º e o 2º dígito
+        soma = sum(int(cpf[i]) * (posicao + 1 - i) for i in range(posicao))
+        digito = (soma * 10) % 11 % 10
+        if digito != int(cpf[posicao]):
+            return False
+    return True
+
+
+def formatar_cpf(cpf):
+    """'11144477735' -> '111.444.777-35'."""
+    return f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
+
+
+def mascarar_cpf(cpf):
+    """
+    Esconde parte do CPF no recibo (boa prática da LGPD):
+    '11144477735' -> '***.444.777-**'.
+    """
+    return f"***.{cpf[3:6]}.{cpf[6:9]}-**"
+
+
+def cortar(texto, tamanho):
+    """Corta textos longos para não desalinhar as tabelas."""
+    return texto if len(texto) <= tamanho else texto[:tamanho - 1] + "…"
+
+
+# ============================================================
+# 3. CLASSES DE DADOS
 # ============================================================
 class Produto:
     """Representa um produto à venda."""
 
     def __init__(self, codigo, nome, preco, estoque):
-        self.codigo = codigo      # identificador único (ex.: 1, 2, 3...)
+        self.codigo = codigo          # identificador único (ex.: 1, 2, 3...)
         self.nome = nome
-        self.preco = preco        # preço de venda unitário
-        self.estoque = estoque    # quantidade disponível agora
+        self.preco = arredondar(preco)  # preço de venda unitário
+        self.estoque = estoque        # quantidade disponível agora
 
 
 class Cliente:
@@ -48,7 +101,7 @@ class Cliente:
     def __init__(self, codigo, nome, cpf):
         self.codigo = codigo
         self.nome = nome
-        self.cpf = cpf
+        self.cpf = cpf                # guardado só com números
 
 
 class Vendedor:
@@ -57,7 +110,7 @@ class Vendedor:
     def __init__(self, codigo, nome):
         self.codigo = codigo
         self.nome = nome
-        self.comissao_acumulada = 0.0   # soma das comissões de todas as vendas
+        self.comissao_acumulada = Decimal("0.00")   # soma das comissões de todas as vendas
 
 
 class ItemVenda:
@@ -68,17 +121,18 @@ class ItemVenda:
     Assim, se o preço do produto mudar depois, o recibo antigo continua correto.
     """
 
-    def __init__(self, produto, quantidade):
+    def __init__(self, produto, quantidade, preco_unitario=None):
         self.produto = produto
         self.quantidade = quantidade
-        self.preco_unitario = produto.preco   # "congela" o preço atual
+        # "congela" o preço atual (ou usa o preço salvo, ao carregar do arquivo)
+        self.preco_unitario = produto.preco if preco_unitario is None else preco_unitario
 
     @property
     def subtotal(self):
         # Valor desta linha = preço unitário x quantidade
-        return self.preco_unitario * self.quantidade
-# O decorador @property em Python serve para transformar um método de uma classe em um atributo gerenciado. 
-# Na prática, ele permite que você execute códigos (como validações ou cálculos) ao ler, modificar ou deletar o valor de um atributo, 
+        return arredondar(self.preco_unitario * self.quantidade)
+# O decorador @property em Python serve para transformar um método de uma classe em um atributo gerenciado.
+# Na prática, ele permite que você execute códigos (como validações ou cálculos) ao ler, modificar ou deletar o valor de um atributo,
 # mas mantendo uma sintaxe limpa de acesso direto — sem precisar chamar métodos com parênteses (como .get_x() ou .set_x())
 
 
@@ -91,7 +145,7 @@ class Venda:
 
     def __init__(self, numero, cliente, vendedor):
         self.numero = numero
-        self.data = datetime.now()   # data/hora da venda
+        self.data = None             # preenchida quando a venda é FINALIZADA
         self.cliente = cliente
         self.vendedor = vendedor
         self.itens = []              # lista de ItemVenda
@@ -99,12 +153,12 @@ class Venda:
     @property
     def subtotal(self):
         # Soma de todos os itens (valor dos produtos, ainda sem imposto)
-        return sum(item.subtotal for item in self.itens)
+        return sum((item.subtotal for item in self.itens), Decimal("0.00"))
 
     @property
     def imposto(self):
         # 25% do subtotal
-        return self.subtotal * ALIQUOTA_IMPOSTO
+        return arredondar(self.subtotal * ALIQUOTA_IMPOSTO)
 
     @property
     def total(self):
@@ -115,16 +169,16 @@ class Venda:
     def comissao(self):
         # 5% do subtotal (comissão calculada sobre o valor dos produtos,
         # não sobre o imposto, pois imposto não é receita da loja)
-        return self.subtotal * PERCENTUAL_COMISSAO
+        return arredondar(self.subtotal * PERCENTUAL_COMISSAO)
 
 
 # ============================================================
-# 3. CLASSE PDV (o "cérebro" do sistema)
+# 4. CLASSE PDV (o "cérebro" do sistema)
 # ============================================================
 class PDV:
     """Guarda todos os cadastros e executa as operações do sistema."""
 
-    def __init__(self):
+    def __init__(self, arquivo=ARQUIVO_DADOS, pasta_recibos=PASTA_RECIBOS):
         # Dicionários: a chave é o código, o valor é o objeto.
         # Isso torna a busca por código muito rápida e simples.
         self.produtos = {}
@@ -138,14 +192,29 @@ class PDV:
         self._prox_vendedor = 1
         self._prox_venda = 1
 
+        # Onde salvar os dados (None = não salva, útil para testes)
+        self.arquivo = arquivo
+        self.pasta_recibos = pasta_recibos
+        self.carregar_dados()
+
     # ---------------- CADASTROS ----------------
     def cadastrar_produto(self, nome, preco, estoque):
+        if preco <= 0:
+            raise ValueError("O preço deve ser maior que zero.")
+        if estoque < 0:
+            raise ValueError("O estoque não pode ser negativo.")
         produto = Produto(self._prox_produto, nome, preco, estoque)
         self.produtos[produto.codigo] = produto
         self._prox_produto += 1      # prepara o próximo código
+        self.salvar_dados()
         return produto
 
     def cadastrar_cliente(self, nome, cpf):
+        # Guardamos o CPF só com números, assim "111.444.777-35" e
+        # "11144477735" são reconhecidos como o MESMO CPF.
+        cpf = limpar_cpf(cpf)
+        if not cpf_valido(cpf):
+            raise ValueError("CPF inválido.")
         # Regra: não permitir dois clientes com o mesmo CPF
         for c in self.clientes.values():
             if c.cpf == cpf:
@@ -153,12 +222,14 @@ class PDV:
         cliente = Cliente(self._prox_cliente, nome, cpf)
         self.clientes[cliente.codigo] = cliente
         self._prox_cliente += 1
+        self.salvar_dados()
         return cliente
 
     def cadastrar_vendedor(self, nome):
         vendedor = Vendedor(self._prox_vendedor, nome)
         self.vendedores[vendedor.codigo] = vendedor
         self._prox_vendedor += 1
+        self.salvar_dados()
         return vendedor
 
     # ---------------- VENDA ----------------
@@ -199,6 +270,14 @@ class PDV:
             raise ValueError(f"Estoque insuficiente. Disponível: {produto.estoque}")
         venda.itens.append(ItemVenda(produto, quantidade))
 
+    def remover_item(self, venda, cod_produto):
+        """Tira um produto do carrinho (o estoque não muda, pois ainda não baixou)."""
+        for item in venda.itens:
+            if item.produto.codigo == cod_produto:
+                venda.itens.remove(item)
+                return
+        raise ValueError("Esse produto não está no carrinho.")
+
     def finalizar_venda(self, venda):
         """
         Confirma a venda. Aqui acontece o CONTROLE AUTOMÁTICO DE ESTOQUE:
@@ -208,12 +287,19 @@ class PDV:
         if not venda.itens:
             raise ValueError("A venda não possui itens.")
 
+        # Confere o estoque de novo antes de baixar (segurança extra)
+        for item in venda.itens:
+            if item.quantidade > item.produto.estoque:
+                raise ValueError(f"Estoque insuficiente de {item.produto.nome}.")
+
         for item in venda.itens:
             item.produto.estoque -= item.quantidade     # baixa automática
 
+        venda.data = datetime.now()   # data/hora em que a venda foi CONCLUÍDA
         venda.vendedor.comissao_acumulada += venda.comissao
         self.vendas.append(venda)
         self._prox_venda += 1
+        self.salvar_dados()
 
     # ---------------- RECIBO ----------------
     def gerar_recibo(self, venda):
@@ -224,26 +310,29 @@ class PDV:
         linhas.append("=" * 52)
         linhas.append(f"Venda nº: {venda.numero:05d}")
         linhas.append(f"Data....: {venda.data.strftime('%d/%m/%Y %H:%M:%S')}")
-        linhas.append(f"Cliente.: {venda.cliente.nome} (CPF {venda.cliente.cpf})")
+        linhas.append(f"Cliente.: {cortar(venda.cliente.nome, 25)} "
+                      f"(CPF {mascarar_cpf(venda.cliente.cpf)})")
         linhas.append(f"Vendedor: {venda.vendedor.nome}")
         linhas.append("-" * 52)
         linhas.append(f"{'Produto':<20}{'Qtd':>5}{'Unit.':>11}{'Subtotal':>13}")
         linhas.append("-" * 52)
         for item in venda.itens:
             linhas.append(
-                f"{item.produto.nome[:19]:<20}{item.quantidade:>5}"
+                f"{cortar(item.produto.nome, 19):<20}{item.quantidade:>5}"
                 f"{item.preco_unitario:>11.2f}{item.subtotal:>13.2f}")
         linhas.append("-" * 52)
-        linhas.append(f"{'Subtotal:':<39}R$ {venda.subtotal:>8.2f}")
-        linhas.append(f"{'Imposto (25%):':<39}R$ {venda.imposto:>8.2f}")
-        linhas.append(f"{'TOTAL A PAGAR:':<39}R$ {venda.total:>8.2f}")
+        linhas.append(f"{'Subtotal:':<36}R$ {venda.subtotal:>11.2f}")
+        linhas.append(f"{'Imposto (25%):':<36}R$ {venda.imposto:>11.2f}")
+        linhas.append(f"{'TOTAL A PAGAR:':<36}R$ {venda.total:>11.2f}")
         linhas.append("=" * 52)
 
         texto = "\n".join(linhas)
 
-        # Salva em arquivo: recibos/recibo_00001.txt
-        os.makedirs(PASTA_RECIBOS, exist_ok=True)
-        caminho = os.path.join(PASTA_RECIBOS, f"recibo_{venda.numero:05d}.txt")
+        # Salva em arquivo: recibos/recibo_00001_20261128-180700.txt
+        # A data/hora no nome garante que um recibo nunca apague outro.
+        os.makedirs(self.pasta_recibos, exist_ok=True)
+        nome_arquivo = f"recibo_{venda.numero:05d}_{venda.data.strftime('%Y%m%d-%H%M%S')}.txt"
+        caminho = os.path.join(self.pasta_recibos, nome_arquivo)
         with open(caminho, "w", encoding="utf-8") as arq:
             arq.write(texto)
 
@@ -259,7 +348,8 @@ class PDV:
         for p in self.produtos.values():
             # Alerta se o estoque estiver baixo
             aviso = "<< ESTOQUE BAIXO" if p.estoque <= ESTOQUE_MINIMO else ""
-            print(f"{p.codigo:<5}{p.nome:<25}{p.preco:>10.2f}{p.estoque:>10}  {aviso}")
+            print(f"{p.codigo:<5}{cortar(p.nome, 24):<25}{p.preco:>10.2f}"
+                  f"{p.estoque:>10}  {aviso}")
 
     def relatorio_vendas(self):
         print("\n--- RELATÓRIO DE VENDAS ---")
@@ -270,7 +360,7 @@ class PDV:
               f"{'Subtotal':>10}{'Imposto':>10}{'Total':>10}")
         for v in self.vendas:
             print(f"{v.numero:<7}{v.data.strftime('%d/%m/%Y %H:%M'):<18}"
-                  f"{v.cliente.nome[:17]:<18}{v.vendedor.nome[:13]:<14}"
+                  f"{cortar(v.cliente.nome, 17):<18}{cortar(v.vendedor.nome, 13):<14}"
                   f"{v.subtotal:>10.2f}{v.imposto:>10.2f}{v.total:>10.2f}")
 
         # Totais gerais do período
@@ -285,14 +375,14 @@ class PDV:
             return
         for vend in self.vendedores.values():
             qtd = sum(1 for v in self.vendas if v.vendedor.codigo == vend.codigo)
-            print(f"{vend.nome:<20} Vendas: {qtd:<4} "
+            print(f"{cortar(vend.nome, 19):<20} Vendas: {qtd:<4} "
                   f"Comissão: R$ {vend.comissao_acumulada:.2f}")
 
     # ---------------- LISTAGENS ----------------
     def listar_clientes(self):
         print("\n--- CLIENTES ---")
         for c in self.clientes.values():
-            print(f"{c.codigo} - {c.nome} (CPF {c.cpf})")
+            print(f"{c.codigo} - {c.nome} (CPF {formatar_cpf(c.cpf)})")
         if not self.clientes:
             print("Nenhum cliente cadastrado.")
 
@@ -306,17 +396,87 @@ class PDV:
     # ---------------- DADOS DE EXEMPLO ----------------
     def carregar_exemplos(self):
         """Cadastra alguns dados para testar o sistema rapidamente."""
-        self.cadastrar_produto("Caderno", 15.00, 20)
-        self.cadastrar_produto("Caneta", 3.50, 50)
-        self.cadastrar_produto("Mochila", 89.90, 8)
-        self.cadastrar_cliente("Maria Silva", "111.111.111-11")
-        self.cadastrar_cliente("João Souza", "222.222.222-22")
+        # Só carrega com o sistema vazio, para não duplicar produtos
+        if self.produtos or self.clientes or self.vendedores:
+            raise ValueError("Os dados de exemplo só podem ser carregados "
+                             "com o sistema vazio.")
+        self.cadastrar_produto("Caderno", Decimal("15.00"), 20)
+        self.cadastrar_produto("Caneta", Decimal("3.50"), 50)
+        self.cadastrar_produto("Mochila", Decimal("89.90"), 8)
+        self.cadastrar_cliente("Maria Silva", "529.982.247-25")   # CPFs fictícios,
+        self.cadastrar_cliente("João Souza", "111.444.777-35")    # mas válidos
         self.cadastrar_vendedor("Carlos")
         self.cadastrar_vendedor("Ana")
 
+    # ---------------- SALVAR E CARREGAR (arquivo JSON) ----------------
+    # Sem isso, tudo se perderia ao fechar o programa.
+    # O JSON não entende Decimal nem datetime, então convertemos para texto.
+    def salvar_dados(self):
+        if self.arquivo is None:
+            return
+        dados = {
+            "produtos": [{"codigo": p.codigo, "nome": p.nome,
+                          "preco": str(p.preco), "estoque": p.estoque}
+                         for p in self.produtos.values()],
+            "clientes": [{"codigo": c.codigo, "nome": c.nome, "cpf": c.cpf}
+                         for c in self.clientes.values()],
+            "vendedores": [{"codigo": v.codigo, "nome": v.nome,
+                            "comissao_acumulada": str(v.comissao_acumulada)}
+                           for v in self.vendedores.values()],
+            "vendas": [{"numero": v.numero,
+                        "data": v.data.isoformat(),
+                        "cliente": v.cliente.codigo,
+                        "vendedor": v.vendedor.codigo,
+                        "itens": [{"produto": i.produto.codigo,
+                                   "quantidade": i.quantidade,
+                                   "preco_unitario": str(i.preco_unitario)}
+                                  for i in v.itens]}
+                       for v in self.vendas],
+        }
+        # Grava primeiro num arquivo temporário e depois troca:
+        # se o programa cair no meio, o arquivo antigo não fica corrompido.
+        temporario = self.arquivo + ".tmp"
+        with open(temporario, "w", encoding="utf-8") as arq:
+            json.dump(dados, arq, ensure_ascii=False, indent=2)
+        os.replace(temporario, self.arquivo)
+
+    def carregar_dados(self):
+        if self.arquivo is None or not os.path.exists(self.arquivo):
+            return
+        try:
+            with open(self.arquivo, encoding="utf-8") as arq:
+                dados = json.load(arq)
+
+            for p in dados["produtos"]:
+                self.produtos[p["codigo"]] = Produto(
+                    p["codigo"], p["nome"], Decimal(p["preco"]), p["estoque"])
+            for c in dados["clientes"]:
+                self.clientes[c["codigo"]] = Cliente(c["codigo"], c["nome"], c["cpf"])
+            for v in dados["vendedores"]:
+                vendedor = Vendedor(v["codigo"], v["nome"])
+                vendedor.comissao_acumulada = Decimal(v["comissao_acumulada"])
+                self.vendedores[v["codigo"]] = vendedor
+            for v in dados["vendas"]:
+                venda = Venda(v["numero"], self.clientes[v["cliente"]],
+                              self.vendedores[v["vendedor"]])
+                venda.data = datetime.fromisoformat(v["data"])
+                for i in v["itens"]:
+                    venda.itens.append(ItemVenda(self.produtos[i["produto"]],
+                                                 i["quantidade"],
+                                                 Decimal(i["preco_unitario"])))
+                self.vendas.append(venda)
+        except (KeyError, ValueError, InvalidOperation, json.JSONDecodeError) as erro:
+            raise SystemExit(f"Erro ao ler {self.arquivo}: arquivo corrompido ({erro}).")
+
+        # Os próximos códigos continuam de onde pararam
+        self._prox_produto = max(self.produtos, default=0) + 1
+        self._prox_cliente = max(self.clientes, default=0) + 1
+        self._prox_vendedor = max(self.vendedores, default=0) + 1
+        self._prox_venda = max((v.numero for v in self.vendas), default=0) + 1
+
 
 # ============================================================
-# 4. FUNÇÕES DE ENTRADA (evitam que o programa quebre)
+# 5. FUNÇÕES DE ENTRADA (evitam que o programa quebre)
 # ============================================================
 def ler_texto(mensagem):
     """Lê um texto e não aceita vazio."""
@@ -337,16 +497,19 @@ def ler_inteiro(mensagem):
 
 
 def ler_decimal(mensagem):
-    """Lê um número decimal; aceita vírgula (ex.: 12,50)."""
+    """Lê um valor em dinheiro; aceita vírgula (ex.: 12,50)."""
     while True:
         try:
-            return float(input(mensagem).replace(",", "."))
-        except ValueError:
-            print("Digite um valor numérico válido.")
+            valor = Decimal(input(mensagem).strip().replace(",", "."))
+            if valor.is_finite():
+                return valor
+        except InvalidOperation:
+            pass
+        print("Digite um valor numérico válido.")
 
 
 # ============================================================
-# 5. MENU (interface com o usuário)
+# 6. MENU (interface com o usuário)
 # ============================================================
 def tela_nova_venda(pdv):
     """Fluxo completo de uma venda: escolher cliente/vendedor, itens e finalizar."""
@@ -365,16 +528,32 @@ def tela_nova_venda(pdv):
         print(f"Erro: {erro}")
         return
 
-    # Loop do "carrinho": continua até o usuário digitar 0
+    # Loop do "carrinho": continua até o usuário finalizar ou cancelar
     while True:
         pdv.relatorio_estoque()
-        cod_produto = ler_inteiro("\nCódigo do produto (0 para encerrar): ")
-        if cod_produto == 0:
-            break
-        quantidade = ler_inteiro("Quantidade: ")
+        print("\n[código] adicionar produto | -[código] remover (ex.: -2) "
+              "| 0 finalizar | C cancelar")
+        entrada = ler_texto("Opção: ")
+
+        if entrada.upper() == "C":
+            print("Venda cancelada. Nenhum estoque foi alterado.")
+            return
         try:
-            pdv.adicionar_item(venda, cod_produto, quantidade)
-            print(f"Item adicionado. Subtotal parcial: R$ {venda.subtotal:.2f}")
+            codigo = int(entrada)
+        except ValueError:
+            print("Digite um número.")
+            continue
+
+        if codigo == 0:
+            break
+        try:
+            if codigo < 0:
+                pdv.remover_item(venda, -codigo)
+                print(f"Item removido. Subtotal parcial: R$ {venda.subtotal:.2f}")
+            else:
+                quantidade = ler_inteiro("Quantidade: ")
+                pdv.adicionar_item(venda, codigo, quantidade)
+                print(f"Item adicionado. Subtotal parcial: R$ {venda.subtotal:.2f}")
         except ValueError as erro:
             print(f"Erro: {erro}")
 
@@ -412,11 +591,8 @@ def menu():
                 nome = ler_texto("Nome do produto: ")
                 preco = ler_decimal("Preço: ")
                 estoque = ler_inteiro("Quantidade em estoque: ")
-                if preco <= 0 or estoque < 0:
-                    print("Preço deve ser positivo e estoque não pode ser negativo.")
-                else:
-                    p = pdv.cadastrar_produto(nome, preco, estoque)
-                    print(f"Produto cadastrado com código {p.codigo}.")
+                p = pdv.cadastrar_produto(nome, preco, estoque)
+                print(f"Produto cadastrado com código {p.codigo}.")
             elif opcao == 2:
                 nome = ler_texto("Nome do cliente: ")
                 cpf = ler_texto("CPF: ")
