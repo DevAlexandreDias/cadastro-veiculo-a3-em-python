@@ -45,7 +45,7 @@ O código (`a3.py`) está dividido em 6 partes:
 python a3.py
 ```
 
-Dica: use a opção **8** para carregar dados de exemplo (só funciona com o sistema vazio).
+Dica: use a opção **8** para carregar os dados de demonstração (só funciona com o sistema vazio).
 
 No carrinho, digite:
 
@@ -57,6 +57,53 @@ No carrinho, digite:
 | `C`         | cancela a venda              |
 
 Para começar do zero, apague o arquivo `dados.json`.
+
+## Demonstração para a apresentação
+
+### Dados prontos (opção 8 do menu)
+
+Uma papelaria fictícia já montada, para os relatórios aparecerem preenchidos:
+
+- **10 produtos**, como caderno, caneta, mochila, calculadora e agenda. Três deles ficam com o alerta `<< ESTOQUE BAIXO`.
+- **5 clientes**, com CPFs fictícios válidos.
+- **3 vendedores:** Carlos, Fernanda e Rafael.
+- **6 vendas já realizadas** nos últimos dias, com recibos gerados na pasta `recibos/`.
+
+As vendas de exemplo passam pelo mesmo caminho de uma venda real (iniciar, adicionar itens, finalizar), então o estoque baixa e as comissões são creditadas de verdade.
+
+### Demonstração guiada (opção 9 do menu ou `demo.py`)
+
+```bash
+python demo.py              # pausa a cada etapa (ENTER para seguir)
+python demo.py --sem-pausa  # roda tudo direto
+```
+
+Mostra o sistema inteiro em 6 etapas, usando dados temporários (não mexe no `dados.json`):
+
+1. **Cadastros prontos:** clientes, vendedores e estoque com alertas.
+2. **Venda passo a passo:** adicionar, somar produto repetido, remover, finalizar e gerar o recibo. Mostra o estoque antes e depois.
+3. **Regras e validações:** estoque insuficiente, quantidade zero, produto inexistente, venda vazia, CPF inválido, CPF duplicado e preço negativo são todos bloqueados.
+4. **Preço congelado:** o produto muda de preço e a venda antiga não muda.
+5. **Relatórios:** vendas, faturamento, impostos e comissões.
+6. **Dados salvos:** o sistema é reaberto e tudo continua lá.
+
+### Roteiro sugerido (cerca de 10 minutos)
+
+| Tempo | O que mostrar | O que falar |
+|-------|---------------|-------------|
+| 1 min | Abertura do `a3.py` | Os requisitos: cadastros, estoque automático, imposto de 25%, comissão de 5%, recibos e relatórios. |
+| 2 min | As 6 partes do código | Constantes num só lugar, classes do mundo real, o PDV como "cérebro", entradas seguras e o menu. |
+| 5 min | `python demo.py` | Seguir as 6 etapas. Destacar a baixa de estoque só ao finalizar, o `@property` calculando os valores e as validações. |
+| 1 min | Menu ao vivo (opção 4) | Uma venda feita na hora, se der tempo. |
+| 1 min | `python -m unittest test_a3.py -v` | Os testes automáticos provam que as regras funcionam. |
+
+**Perguntas que o professor pode fazer:**
+
+- *Por que `Decimal` e não `float`?* Porque `float` erra contas com centavos (`0.1 + 0.2` dá `0.30000000000000004`).
+- *Por que o estoque só baixa ao finalizar?* Porque, se a venda for cancelada, o estoque fica certo sem precisar devolver nada.
+- *Por que guardar o preço no item?* Para o recibo e o histórico continuarem certos mesmo que o preço do produto mude depois.
+- *A comissão é sobre o total?* Não. É sobre o subtotal, porque o imposto não é receita da loja.
+- *Como os dados não se perdem?* Cada operação grava o `dados.json`. A gravação é feita num arquivo temporário e depois trocada, para não corromper se o programa cair.
 
 ## Testes
 
