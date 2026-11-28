@@ -20,7 +20,7 @@ Como o sistema está organizado (visão geral da lógica):
 
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 # ============================================================
@@ -34,6 +34,44 @@ PERCENTUAL_COMISSAO = Decimal("0.05")   # 5% de comissão para o vendedor
 ESTOQUE_MINIMO = 5                      # abaixo (ou igual) a isso, o relatório avisa
 PASTA_RECIBOS = "recibos"               # pasta onde os recibos .txt serão salvos
 ARQUIVO_DADOS = "dados.json"            # arquivo onde os cadastros e vendas ficam salvos
+
+# ---------- Dados de exemplo para DEMONSTRAÇÃO (opção 8 do menu) ----------
+# Uma papelaria fictícia. Os estoques foram pensados para que, depois das
+# vendas de exemplo, alguns produtos apareçam com "<< ESTOQUE BAIXO".
+EXEMPLOS_PRODUTOS = [
+    # (nome, preço, estoque inicial)
+    ("Caderno 10 matérias", "24.90", 40),       # código 1
+    ("Caneta azul", "3.50", 100),               # código 2
+    ("Lápis grafite", "1.80", 80),              # código 3
+    ("Borracha", "2.50", 60),                   # código 4
+    ("Mochila escolar", "129.90", 7),           # código 5
+    ("Estojo", "19.90", 12),                    # código 6
+    ("Calculadora científica", "79.90", 6),     # código 7
+    ("Marca-texto", "5.90", 30),                # código 8
+    ("Régua 30 cm", "4.50", 25),                # código 9
+    ("Agenda 2027", "34.90", 4),                # código 10
+]
+
+EXEMPLOS_CLIENTES = [
+    # (nome, CPF fictício válido)
+    ("Maria Silva", "529.982.247-25"),          # código 1
+    ("João Souza", "111.444.777-35"),           # código 2
+    ("Ana Beatriz Lima", "526.018.159-06"),     # código 3
+    ("Pedro Henrique Costa", "083.016.613-05"), # código 4
+    ("Juliana Rocha", "186.091.390-34"),        # código 5
+]
+
+EXEMPLOS_VENDEDORES = ["Carlos", "Fernanda", "Rafael"]   # códigos 1, 2 e 3
+
+EXEMPLOS_VENDAS = [
+    # (dias atrás, hora, cód. cliente, cód. vendedor, [(cód. produto, quantidade), ...])
+    (6, 9,  1, 1, [(1, 3), (2, 10), (3, 5)]),
+    (5, 14, 2, 2, [(5, 1), (6, 1), (4, 2)]),
+    (4, 10, 3, 1, [(7, 2), (9, 1)]),
+    (3, 16, 4, 3, [(5, 1), (1, 2), (8, 4)]),
+    (2, 11, 5, 2, [(10, 2), (2, 6), (8, 2)]),
+    (1, 15, 1, 3, [(7, 1), (6, 2), (3, 10)]),
+]
 
 
 # ============================================================
@@ -395,18 +433,41 @@ class PDV:
 
     # ---------------- DADOS DE EXEMPLO ----------------
     def carregar_exemplos(self):
-        """Cadastra alguns dados para testar o sistema rapidamente."""
+        """
+        Monta uma papelaria pronta para DEMONSTRAÇÃO: produtos, clientes,
+        vendedores e um histórico de vendas, para que os relatórios
+        já apareçam preenchidos na apresentação.
+        """
         # Só carrega com o sistema vazio, para não duplicar produtos
         if self.produtos or self.clientes or self.vendedores:
             raise ValueError("Os dados de exemplo só podem ser carregados "
                              "com o sistema vazio.")
-        self.cadastrar_produto("Caderno", Decimal("15.00"), 20)
-        self.cadastrar_produto("Caneta", Decimal("3.50"), 50)
-        self.cadastrar_produto("Mochila", Decimal("89.90"), 8)
-        self.cadastrar_cliente("Maria Silva", "529.982.247-25")   # CPFs fictícios,
-        self.cadastrar_cliente("João Souza", "111.444.777-35")    # mas válidos
-        self.cadastrar_vendedor("Carlos")
-        self.cadastrar_vendedor("Ana")
+
+        # Produtos: (nome, preço, estoque inicial)
+        for nome, preco, estoque in EXEMPLOS_PRODUTOS:
+            self.cadastrar_produto(nome, Decimal(preco), estoque)
+
+        # Clientes com CPFs fictícios, mas válidos
+        for nome, cpf in EXEMPLOS_CLIENTES:
+            self.cadastrar_cliente(nome, cpf)
+
+        for nome in EXEMPLOS_VENDEDORES:
+            self.cadastrar_vendedor(nome)
+
+        # Vendas já realizadas, feitas pelo MESMO caminho de uma venda real
+        # (iniciar -> adicionar itens -> finalizar). Assim o estoque baixa
+        # e a comissão é creditada de verdade.
+        agora = datetime.now().replace(microsecond=0)
+        for dias_atras, hora, cliente, vendedor, itens in EXEMPLOS_VENDAS:
+            venda = self.iniciar_venda(cliente, vendedor)
+            for cod_produto, quantidade in itens:
+                self.adicionar_item(venda, cod_produto, quantidade)
+            self.finalizar_venda(venda)
+            # Coloca a venda em um dia anterior, para o histórico ficar realista
+            venda.data = (agora - timedelta(days=dias_atras)).replace(
+                hour=hora, minute=(venda.numero * 17) % 60, second=0)
+            self.gerar_recibo(venda)
+        self.salvar_dados()
 
     # ---------------- SALVAR E CARREGAR (arquivo JSON) ----------------
     # Sem isso, tudo se perderia ao fechar o programa.
@@ -583,6 +644,7 @@ def menu():
         print("6 - Relatório de vendas")
         print("7 - Relatório de comissões")
         print("8 - Carregar dados de exemplo")
+        print("9 - Demonstração guiada (apresentação)")
         print("0 - Sair")
         opcao = ler_inteiro("Escolha: ")
 
@@ -612,7 +674,13 @@ def menu():
                 pdv.relatorio_comissoes()
             elif opcao == 8:
                 pdv.carregar_exemplos()
-                print("Dados de exemplo carregados.")
+                print(f"Dados de exemplo carregados: {len(pdv.produtos)} produtos, "
+                      f"{len(pdv.clientes)} clientes, {len(pdv.vendedores)} vendedores "
+                      f"e {len(pdv.vendas)} vendas.")
+            elif opcao == 9:
+                # A demonstração usa dados temporários: não mexe nos dados reais
+                import demo
+                demo.demonstracao()
             elif opcao == 0:
                 print("Encerrando o sistema. Até logo!")
                 break
@@ -626,4 +694,9 @@ def menu():
 # Só executa o menu se o arquivo for rodado diretamente
 # (e não quando importado por outro arquivo).
 if __name__ == "__main__":
-    menu()
+    try:
+        menu()
+    except (KeyboardInterrupt, EOFError):
+        # Ctrl+C ou fim da entrada: fecha sem mostrar erro na tela.
+        # Os dados já estão salvos, pois cada operação grava o dados.json.
+        print("\nSistema encerrado. Os dados foram salvos.")

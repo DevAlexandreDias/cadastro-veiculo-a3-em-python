@@ -19,7 +19,13 @@ class TestPDV(unittest.TestCase):
         self.arquivo = os.path.join(self.pasta, "dados.json")
         self.recibos = os.path.join(self.pasta, "recibos")
         self.pdv = a3.PDV(self.arquivo, self.recibos)
-        self.pdv.carregar_exemplos()
+        # Cadastro pequeno e controlado, para conferir as contas
+        self.pdv.cadastrar_produto("Caderno", Decimal("15.00"), 20)
+        self.pdv.cadastrar_produto("Caneta", Decimal("3.50"), 50)
+        self.pdv.cadastrar_produto("Mochila", Decimal("89.90"), 8)
+        self.pdv.cadastrar_cliente("Maria Silva", "529.982.247-25")
+        self.pdv.cadastrar_cliente("João Souza", "111.444.777-35")
+        self.pdv.cadastrar_vendedor("Carlos")
 
     def venda_simples(self):
         venda = self.pdv.iniciar_venda(1, 1)
@@ -52,10 +58,37 @@ class TestPDV(unittest.TestCase):
         self.pdv.remover_item(venda, 1)
         self.assertEqual(venda.subtotal, Decimal("10.50"))
 
-    def test_exemplos_nao_duplicam(self):
+    def test_exemplos_so_com_sistema_vazio(self):
         with self.assertRaises(ValueError):
             self.pdv.carregar_exemplos()
         self.assertEqual(len(self.pdv.produtos), 3)
+
+    def test_dados_de_demonstracao(self):
+        pdv = a3.PDV(None, self.recibos)
+        pdv.carregar_exemplos()
+        self.assertEqual(len(pdv.produtos), len(a3.EXEMPLOS_PRODUTOS))
+        self.assertEqual(len(pdv.vendas), len(a3.EXEMPLOS_VENDAS))
+        # As vendas de exemplo baixaram o estoque de verdade
+        self.assertEqual(pdv.produtos[1].estoque, 40 - 3 - 2)
+        # Alguns produtos ficam com estoque baixo, para mostrar o alerta
+        baixos = [p for p in pdv.produtos.values() if p.estoque <= a3.ESTOQUE_MINIMO]
+        self.assertGreaterEqual(len(baixos), 3)
+        # Comissão acumulada = soma das comissões das vendas
+        total = sum(v.comissao for v in pdv.vendas)
+        acumulado = sum(v.comissao_acumulada for v in pdv.vendedores.values())
+        self.assertEqual(total, acumulado)
+        # Vendas em ordem de data e com recibo gerado
+        datas = [v.data for v in pdv.vendas]
+        self.assertEqual(datas, sorted(datas))
+        self.assertEqual(len(os.listdir(self.recibos)), len(a3.EXEMPLOS_VENDAS))
+
+    def test_demonstracao_roda_inteira(self):
+        import contextlib, io, demo
+        saida = io.StringIO()
+        with contextlib.redirect_stdout(saida):
+            demo.demonstracao(pausar=False)
+        self.assertIn("FIM DA DEMONSTRAÇÃO", saida.getvalue())
+        self.assertNotIn("(aceito)", saida.getvalue())   # todas as validações bloquearam
 
     def test_cpf_com_e_sem_pontuacao_e_o_mesmo(self):
         with self.assertRaises(ValueError):
