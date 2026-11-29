@@ -3,6 +3,8 @@ Testes automáticos do PDV.
 Para rodar:  python -m unittest test_a3.py
 """
 
+import contextlib
+import io
 import os
 import tempfile
 import unittest
@@ -116,6 +118,63 @@ class TestPDV(unittest.TestCase):
         self.assertEqual(reaberto._prox_venda, 2)    # numeração continua
         novo = reaberto.cadastrar_produto("Lápis", Decimal("2"), 10)
         self.assertEqual(novo.codigo, 4)
+
+    def test_cadastro_continua_se_nao_conseguir_salvar(self):
+        # No Windows, antivírus/OneDrive podem bloquear o dados.json.
+        # O cadastro não pode quebrar o programa por causa disso.
+        def bloqueado(*args, **kwargs):
+            raise PermissionError(13, "Acesso negado")
+        original = a3.os.replace
+        a3.os.replace = bloqueado
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as saida:
+                cliente = self.pdv.cadastrar_cliente("Ana", "526.018.159-06")
+        finally:
+            a3.os.replace = original
+        self.assertIn(cliente.codigo, self.pdv.clientes)
+        self.assertIn("não foi possível salvar", saida.getvalue().lower())
+        self.assertFalse(os.path.exists(self.arquivo + ".tmp"))
+
+    def test_menu_nao_quebra_com_erro_inesperado(self):
+        entradas = iter(["1", "TV", "99999999999999999999999999999", "1", "0"])
+        original = a3.input if hasattr(a3, "input") else None
+        a3.input = lambda mensagem="": next(entradas)
+        arquivo_original = a3.ARQUIVO_DADOS
+        a3.ARQUIVO_DADOS = os.path.join(self.pasta, "menu.json")  # não mexe nos dados reais
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as saida:
+                a3.menu()
+        finally:
+            a3.ARQUIVO_DADOS = arquivo_original
+            del a3.input
+        self.assertIn("não pode passar", saida.getvalue())
+        self.assertIn("Encerrando", saida.getvalue())
+
+    def test_preco_no_formato_brasileiro(self):
+        for digitado, esperado in (("12,50", "12.50"), ("R$ 1.234,56", "1234.56"),
+                                   ("1234.56", "1234.56"), ("r$15", "15")):
+            entradas = iter([digitado])          # só uma tentativa
+            a3.input = lambda mensagem="", e=entradas: next(e)
+            try:
+                self.assertEqual(a3.ler_decimal("Preço: "), Decimal(esperado))
+            finally:
+                del a3.input
+
+    def test_cpf_e_perguntado_de_novo_ate_ficar_certo(self):
+        entradas = iter(["123.456.789-00", "111.444.777-35"])
+        a3.input = lambda mensagem="": next(entradas)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as saida:
+                cpf = a3.ler_cpf("CPF: ")
+        finally:
+            del a3.input
+        self.assertEqual(cpf, "111.444.777-35")
+        self.assertIn("CPF inválido", saida.getvalue())
+
+    def test_dados_ficam_na_pasta_do_programa(self):
+        pasta_do_programa = os.path.dirname(os.path.abspath(a3.__file__))
+        self.assertEqual(os.path.dirname(a3.ARQUIVO_DADOS), pasta_do_programa)
+        self.assertEqual(os.path.dirname(a3.PASTA_RECIBOS), pasta_do_programa)
 
 
 if __name__ == "__main__":

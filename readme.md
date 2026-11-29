@@ -7,7 +7,10 @@ Sistema de Ponto de Venda (PDV) feito em Python puro, usando Programação Orien
 - **Cadastros:** produtos, clientes e vendedores.
 - **Validação de dados:**
   - CPF validado pelos dígitos verificadores e guardado só com números (`111.444.777-35` e `11144477735` são o mesmo cliente, sem duplicar).
-  - Preço positivo, estoque não negativo e entradas numéricas seguras.
+  - Se o CPF estiver errado, o sistema pergunta o CPF de novo, sem cancelar o cadastro.
+  - Preço positivo (até R$ 1.000.000), estoque não negativo e entradas numéricas seguras.
+  - O preço aceita o formato brasileiro: `12,50`, `R$ 1.234,56` ou `1234.56`.
+- **Não fecha sozinho:** se o Windows bloquear o `dados.json` (antivírus, OneDrive, arquivo aberto), o sistema avisa e continua funcionando. Erros inesperados mostram uma mensagem e voltam ao menu.
 - **Carrinho de compras:** adicionar e remover itens, com validação de estoque em tempo real, e cancelar a venda a qualquer momento.
 - **Controle automático de estoque:** a baixa acontece só quando a venda é finalizada.
 - **Regras de negócio:**
@@ -21,7 +24,7 @@ Sistema de Ponto de Venda (PDV) feito em Python puro, usando Programação Orien
   - Relatório de estoque com alerta `<< ESTOQUE BAIXO`.
   - Relatório de vendas com faturamento e impostos.
   - Relatório de comissões por vendedor.
-- **Dados salvos:** cadastros e vendas ficam no arquivo `dados.json` e continuam lá quando o programa é aberto de novo.
+- **Dados salvos:** cadastros e vendas ficam no arquivo `dados.json`, na mesma pasta do `a3.py` (não importa de onde o programa foi aberto), e continuam lá quando o programa é aberto de novo.
 
 ## Tecnologias
 

@@ -100,7 +100,8 @@ def demonstracao(pausar=True):
     pdv.finalizar_venda(venda)
     texto, caminho = pdv.gerar_recibo(venda)
     print("\n" + texto)
-    explicar(f"Recibo salvo em arquivo: {os.path.basename(caminho)}")
+    if caminho:
+        explicar(f"Recibo salvo em arquivo: {os.path.basename(caminho)}")
     explicar(f"Estoque do caderno DEPOIS: {pdv.produtos[1].estoque} "
              f"(baixou {estoque_antes - pdv.produtos[1].estoque} automaticamente).")
     explicar(f"Conta: subtotal R$ {venda.subtotal:.2f} + 25% de imposto "
