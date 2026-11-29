@@ -20,6 +20,7 @@ Como o sistema está organizado (visão geral da lógica):
 
 import json
 import os
+import time
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -32,8 +33,14 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 ALIQUOTA_IMPOSTO = Decimal("0.25")      # 25% de imposto sobre o valor da venda
 PERCENTUAL_COMISSAO = Decimal("0.05")   # 5% de comissão para o vendedor
 ESTOQUE_MINIMO = 5                      # abaixo (ou igual) a isso, o relatório avisa
-PASTA_RECIBOS = "recibos"               # pasta onde os recibos .txt serão salvos
-ARQUIVO_DADOS = "dados.json"            # arquivo onde os cadastros e vendas ficam salvos
+PRECO_MAXIMO = Decimal("1000000")       # trava contra erro de digitação (ex.: 1500000 em vez de 15,00)
+
+# Os arquivos ficam SEMPRE na pasta do a3.py, não importa de onde o programa
+# foi aberto (VS Code, terminal, duplo clique). Sem isso, no Windows o
+# dados.json podia ir parar numa pasta sem permissão ou "sumir".
+PASTA_DO_PROGRAMA = os.path.dirname(os.path.abspath(__file__))
+PASTA_RECIBOS = os.path.join(PASTA_DO_PROGRAMA, "recibos")      # recibos .txt
+ARQUIVO_DADOS = os.path.join(PASTA_DO_PROGRAMA, "dados.json")   # cadastros e vendas
 
 # ---------- Dados de exemplo para DEMONSTRAÇÃO (opção 8 do menu) ----------
 # Uma papelaria fictícia. Os estoques foram pensados para que, depois das
@@ -239,6 +246,8 @@ class PDV:
     def cadastrar_produto(self, nome, preco, estoque):
         if preco <= 0:
             raise ValueError("O preço deve ser maior que zero.")
+        if preco > PRECO_MAXIMO:
+            raise ValueError(f"O preço não pode passar de R$ {PRECO_MAXIMO:,.2f}.")
         if estoque < 0:
             raise ValueError("O estoque não pode ser negativo.")
         produto = Produto(self._prox_produto, nome, preco, estoque)
@@ -368,11 +377,16 @@ class PDV:
 
         # Salva em arquivo: recibos/recibo_00001_20261128-180700.txt
         # A data/hora no nome garante que um recibo nunca apague outro.
-        os.makedirs(self.pasta_recibos, exist_ok=True)
         nome_arquivo = f"recibo_{venda.numero:05d}_{venda.data.strftime('%Y%m%d-%H%M%S')}.txt"
         caminho = os.path.join(self.pasta_recibos, nome_arquivo)
-        with open(caminho, "w", encoding="utf-8") as arq:
-            arq.write(texto)
+        try:
+            os.makedirs(self.pasta_recibos, exist_ok=True)
+            with open(caminho, "w", encoding="utf-8") as arq:
+                arq.write(texto)
+        except OSError as erro:
+            # A venda já foi registrada; só o arquivo .txt não pôde ser criado
+            print(f"Aviso: não foi possível salvar o recibo ({erro}).")
+            caminho = None
 
         return texto, caminho
 
@@ -497,9 +511,29 @@ class PDV:
         # Grava primeiro num arquivo temporário e depois troca:
         # se o programa cair no meio, o arquivo antigo não fica corrompido.
         temporario = self.arquivo + ".tmp"
-        with open(temporario, "w", encoding="utf-8") as arq:
-            json.dump(dados, arq, ensure_ascii=False, indent=2)
-        os.replace(temporario, self.arquivo)
+        try:
+            with open(temporario, "w", encoding="utf-8") as arq:
+                json.dump(dados, arq, ensure_ascii=False, indent=2)
+            # No Windows, antivírus ou OneDrive às vezes "seguram" o arquivo
+            # por um instante. Tentamos algumas vezes antes de desistir.
+            for tentativa in range(5):
+                try:
+                    os.replace(temporario, self.arquivo)
+                    return
+                except PermissionError:
+                    if tentativa == 4:
+                        raise
+                    time.sleep(0.2)
+        except OSError as erro:
+            # Não salvar NÃO pode quebrar o cadastro: o dado continua na
+            # memória e será gravado na próxima operação que conseguir salvar.
+            print(f"Aviso: não foi possível salvar em {self.arquivo} ({erro}). "
+                  "Os dados continuam no sistema enquanto ele estiver aberto.")
+            if os.path.exists(temporario):
+                try:
+                    os.remove(temporario)
+                except OSError:
+                    pass
 
     def carregar_dados(self):
         if self.arquivo is None or not os.path.exists(self.arquivo):
@@ -557,16 +591,42 @@ def ler_inteiro(mensagem):
             print("Digite um número inteiro válido.")
 
 
+def texto_para_decimal(texto):
+    """
+    Converte o valor digitado em Decimal, aceitando o jeito brasileiro:
+    '12,50' -> 12.50 | 'R$ 1.234,56' -> 1234.56 | '1234.56' -> 1234.56
+    """
+    texto = texto.strip().upper().replace("R$", "").replace(" ", "")
+    if "," in texto:
+        # Com vírgula, o ponto é separador de milhar: 1.234,56
+        texto = texto.replace(".", "").replace(",", ".")
+    return Decimal(texto)
+
+
 def ler_decimal(mensagem):
-    """Lê um valor em dinheiro; aceita vírgula (ex.: 12,50)."""
+    """Lê um valor em dinheiro; aceita vírgula e R$ (ex.: 12,50 ou R$ 1.234,56)."""
     while True:
         try:
-            valor = Decimal(input(mensagem).strip().replace(",", "."))
+            valor = texto_para_decimal(input(mensagem))
             if valor.is_finite():
                 return valor
         except InvalidOperation:
             pass
-        print("Digite um valor numérico válido.")
+        print("Digite um valor numérico válido (ex.: 12,50).")
+
+
+def ler_cpf(mensagem):
+    """
+    Lê um CPF e só aceita se os dígitos verificadores estiverem certos.
+    Antes, um CPF errado cancelava o cadastro inteiro e o usuário tinha
+    que começar de novo; agora o sistema só pergunta o CPF outra vez.
+    """
+    while True:
+        cpf = ler_texto(mensagem)
+        if cpf_valido(limpar_cpf(cpf)):
+            return cpf
+        print("CPF inválido: confira os 11 números (os 2 últimos são "
+              "dígitos verificadores). Ex. de CPF de teste: 111.444.777-35")
 
 
 # ============================================================
@@ -626,12 +686,13 @@ def tela_nova_venda(pdv):
 
     texto, caminho = pdv.gerar_recibo(venda)
     print("\n" + texto)
-    print(f"Recibo salvo em: {caminho}")
+    if caminho:
+        print(f"Recibo salvo em: {caminho}")
     print(f"Comissão do vendedor nesta venda: R$ {venda.comissao:.2f}")
 
 
 def menu():
-    pdv = PDV()
+    pdv = PDV(ARQUIVO_DADOS, PASTA_RECIBOS)
 
     # Loop principal: roda até o usuário escolher sair
     while True:
@@ -657,7 +718,7 @@ def menu():
                 print(f"Produto cadastrado com código {p.codigo}.")
             elif opcao == 2:
                 nome = ler_texto("Nome do cliente: ")
-                cpf = ler_texto("CPF: ")
+                cpf = ler_cpf("CPF: ")
                 c = pdv.cadastrar_cliente(nome, cpf)
                 print(f"Cliente cadastrado com código {c.codigo}.")
             elif opcao == 3:
@@ -689,6 +750,14 @@ def menu():
         except ValueError as erro:
             # Captura erros de regra de negócio lançados pelo PDV
             print(f"Erro: {erro}")
+        except ImportError:
+            print("Erro: o arquivo demo.py precisa estar na mesma pasta do a3.py.")
+        except EOFError:
+            raise   # fim da entrada (Ctrl+Z/Ctrl+D): deixa o programa fechar normalmente
+        except Exception as erro:
+            # Qualquer outro problema mostra a mensagem e volta ao menu,
+            # em vez de fechar o programa e perder o que estava sendo feito.
+            print(f"Erro inesperado: {erro}. Tente novamente.")
 
 
 # Só executa o menu se o arquivo for rodado diretamente
