@@ -43,20 +43,23 @@ PASTA_RECIBOS = os.path.join(PASTA_DO_PROGRAMA, "recibos")      # recibos .txt
 ARQUIVO_DADOS = os.path.join(PASTA_DO_PROGRAMA, "dados.json")   # cadastros e vendas
 
 # ---------- Dados de exemplo para DEMONSTRAÇÃO (opção 8 do menu) ----------
-# Uma papelaria fictícia. Os estoques foram pensados para que, depois das
-# vendas de exemplo, alguns produtos apareçam com "<< ESTOQUE BAIXO".
+# Uma locadora de veículos fictícia. Cada item é cobrado por diária (carros e
+# adicionais) ou por serviço (entrega no aeroporto). Aqui o "estoque" é
+# quantas diárias (ou serviços) ainda estão disponíveis na agenda do mês.
+# Os estoques foram pensados para que, depois das locações de exemplo,
+# alguns carros apareçam com "<< ESTOQUE BAIXO" (agenda quase lotada).
 EXEMPLOS_PRODUTOS = [
     # (nome, preço, estoque inicial)
-    ("Caderno 10 matérias", "24.90", 40),       # código 1
-    ("Caneta azul", "3.50", 100),               # código 2
-    ("Lápis grafite", "1.80", 80),              # código 3
-    ("Borracha", "2.50", 60),                   # código 4
-    ("Mochila escolar", "129.90", 7),           # código 5
-    ("Estojo", "19.90", 12),                    # código 6
-    ("Calculadora científica", "79.90", 6),     # código 7
-    ("Marca-texto", "5.90", 30),                # código 8
-    ("Régua 30 cm", "4.50", 25),                # código 9
-    ("Agenda 2027", "34.90", 4),                # código 10
+    ("Diária Fiat Mobi", "119.90", 40),         # código 1
+    ("Seguro total", "39.90", 100),             # código 2  (por diária)
+    ("Condutor adicional", "25.00", 80),        # código 3  (por diária)
+    ("Cadeirinha infantil", "19.90", 60),       # código 4  (por diária)
+    ("Diária Jeep Compass", "349.90", 7),       # código 5
+    ("Diária Hyundai HB20", "139.90", 15),      # código 6
+    ("Diária VW Virtus", "219.90", 8),          # código 7
+    ("GPS", "14.90", 30),                       # código 8  (por diária)
+    ("Entrega aeroporto", "60.00", 25),         # código 9  (por serviço)
+    ("Diária Fiat Toro", "399.90", 6),          # código 10
 ]
 
 EXEMPLOS_CLIENTES = [
@@ -72,12 +75,13 @@ EXEMPLOS_VENDEDORES = ["Carlos", "Fernanda", "Rafael"]   # códigos 1, 2 e 3
 
 EXEMPLOS_VENDAS = [
     # (dias atrás, hora, cód. cliente, cód. vendedor, [(cód. produto, quantidade), ...])
-    (6, 9,  1, 1, [(1, 3), (2, 10), (3, 5)]),
-    (5, 14, 2, 2, [(5, 1), (6, 1), (4, 2)]),
-    (4, 10, 3, 1, [(7, 2), (9, 1)]),
-    (3, 16, 4, 3, [(5, 1), (1, 2), (8, 4)]),
-    (2, 11, 5, 2, [(10, 2), (2, 6), (8, 2)]),
-    (1, 15, 1, 3, [(7, 1), (6, 2), (3, 10)]),
+    # Ex.: (1, 3) = 3 diárias do Fiat Mobi
+    (6, 9,  1, 1, [(1, 3), (2, 3), (8, 3)]),    # Mobi + seguro + GPS, 3 dias
+    (5, 14, 2, 2, [(5, 2), (2, 2), (9, 1)]),    # Compass 2 dias + entrega no aeroporto
+    (4, 10, 3, 1, [(7, 3), (3, 3)]),            # Virtus + condutor adicional, 3 dias
+    (3, 16, 4, 3, [(6, 4), (4, 4), (2, 4)]),    # HB20 + cadeirinha + seguro, 4 dias
+    (2, 11, 5, 2, [(10, 3), (3, 3), (9, 1)]),   # Toro + condutor, 3 dias + entrega
+    (1, 15, 1, 3, [(1, 2), (2, 2), (8, 2)]),    # Mobi + seguro + GPS, 2 dias
 ]
 
 
@@ -160,7 +164,7 @@ class Vendedor:
 
 class ItemVenda:
     """
-    Uma linha dentro de uma venda (ex.: 3 unidades do produto X).
+    Uma linha dentro de uma venda (ex.: 3 diárias do Fiat Mobi).
 
     IMPORTANTE: guardamos o preço no MOMENTO da venda (preco_unitario).
     Assim, se o preço do produto mudar depois, o recibo antigo continua correto.
@@ -213,7 +217,7 @@ class Venda:
     @property
     def comissao(self):
         # 5% do subtotal (comissão calculada sobre o valor dos produtos,
-        # não sobre o imposto, pois imposto não é receita da loja)
+        # não sobre o imposto, pois imposto não é receita da locadora)
         return arredondar(self.subtotal * PERCENTUAL_COMISSAO)
 
 
@@ -448,8 +452,8 @@ class PDV:
     # ---------------- DADOS DE EXEMPLO ----------------
     def carregar_exemplos(self):
         """
-        Monta uma papelaria pronta para DEMONSTRAÇÃO: produtos, clientes,
-        vendedores e um histórico de vendas, para que os relatórios
+        Monta uma locadora de veículos pronta para DEMONSTRAÇÃO: diárias e
+        adicionais, clientes, vendedores e um histórico de locações, para que os relatórios
         já apareçam preenchidos na apresentação.
         """
         # Só carrega com o sistema vazio, para não duplicar produtos

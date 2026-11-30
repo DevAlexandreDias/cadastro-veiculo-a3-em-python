@@ -1,6 +1,6 @@
 # Sistema PDV (Ponto de Venda) em Python
 
-Sistema de Ponto de Venda (PDV) feito em Python puro, usando Programação Orientada a Objetos (POO) e uma interface de linha de comando (CLI) protegida contra erros de digitação.
+Sistema de Ponto de Venda (PDV) feito em Python puro, usando Programação Orientada a Objetos (POO) e uma interface de linha de comando (CLI) protegida contra erros de digitação. Os dados de exemplo simulam uma **locadora de veículos**: diárias de carros e adicionais como seguro, GPS e cadeirinha.
 
 ## Funcionalidades
 
@@ -15,7 +15,7 @@ Sistema de Ponto de Venda (PDV) feito em Python puro, usando Programação Orien
 - **Controle automático de estoque:** a baixa acontece só quando a venda é finalizada.
 - **Regras de negócio:**
   - Imposto de 25% sobre o subtotal.
-  - Comissão de 5% para o vendedor, sobre o subtotal dos produtos.
+  - Comissão de 5% para o vendedor, sobre o subtotal dos itens.
   - Preço unitário congelado no item, para o histórico continuar certo mesmo se o preço mudar depois.
   - Valores em `Decimal` com arredondamento de centavos (sem os erros de `float`).
 - **Recibos e relatórios:**
@@ -65,12 +65,16 @@ Para começar do zero, apague o arquivo `dados.json`.
 
 ### Dados prontos (opção 8 do menu)
 
-Uma papelaria fictícia já montada, para os relatórios aparecerem preenchidos:
+Uma locadora de veículos fictícia já montada, para os relatórios aparecerem preenchidos:
 
-- **10 produtos**, como caderno, caneta, mochila, calculadora e agenda. Três deles ficam com o alerta `<< ESTOQUE BAIXO`.
+- **10 itens de locação:**
+  - Diárias de carros: Fiat Mobi, Hyundai HB20, VW Virtus, Jeep Compass e Fiat Toro.
+  - Adicionais por diária: seguro total, condutor adicional, cadeirinha infantil e GPS.
+  - Serviço: entrega no aeroporto.
+- Na locadora, o **estoque** é quantas diárias ainda estão livres na agenda do mês. Três carros ficam com o alerta `<< ESTOQUE BAIXO` (agenda quase lotada).
 - **5 clientes**, com CPFs fictícios válidos.
 - **3 vendedores:** Carlos, Fernanda e Rafael.
-- **6 vendas já realizadas** nos últimos dias, com recibos gerados na pasta `recibos/`.
+- **6 locações já realizadas** nos últimos dias, com recibos gerados na pasta `recibos/`.
 
 As vendas de exemplo passam pelo mesmo caminho de uma venda real (iniciar, adicionar itens, finalizar), então o estoque baixa e as comissões são creditadas de verdade.
 
@@ -84,9 +88,9 @@ python demo.py --sem-pausa  # roda tudo direto
 Mostra o sistema inteiro em 6 etapas, usando dados temporários (não mexe no `dados.json`):
 
 1. **Cadastros prontos:** clientes, vendedores e estoque com alertas.
-2. **Venda passo a passo:** adicionar, somar produto repetido, remover, finalizar e gerar o recibo. Mostra o estoque antes e depois.
-3. **Regras e validações:** estoque insuficiente, quantidade zero, produto inexistente, venda vazia, CPF inválido, CPF duplicado e preço negativo são todos bloqueados.
-4. **Preço congelado:** o produto muda de preço e a venda antiga não muda.
+2. **Locação passo a passo:** adicionar diárias do carro e do seguro, somar item repetido, remover o GPS, finalizar e gerar o recibo. Mostra as diárias livres antes e depois.
+3. **Regras e validações:** diárias insuficientes, quantidade zero, item inexistente, venda vazia, CPF inválido, CPF duplicado e preço negativo são todos bloqueados.
+4. **Preço congelado:** a diária sobe na alta temporada e a locação antiga não muda.
 5. **Relatórios:** vendas, faturamento, impostos e comissões.
 6. **Dados salvos:** o sistema é reaberto e tudo continua lá.
 
@@ -105,7 +109,7 @@ Mostra o sistema inteiro em 6 etapas, usando dados temporários (não mexe no `d
 - *Por que `Decimal` e não `float`?* Porque `float` erra contas com centavos (`0.1 + 0.2` dá `0.30000000000000004`).
 - *Por que o estoque só baixa ao finalizar?* Porque, se a venda for cancelada, o estoque fica certo sem precisar devolver nada.
 - *Por que guardar o preço no item?* Para o recibo e o histórico continuarem certos mesmo que o preço do produto mude depois.
-- *A comissão é sobre o total?* Não. É sobre o subtotal, porque o imposto não é receita da loja.
+- *A comissão é sobre o total?* Não. É sobre o subtotal, porque o imposto não é receita da locadora.
 - *Como os dados não se perdem?* Cada operação grava o `dados.json`. A gravação é feita num arquivo temporário e depois trocada, para não corromper se o programa cair.
 
 ## Testes

@@ -22,32 +22,32 @@ class TestPDV(unittest.TestCase):
         self.recibos = os.path.join(self.pasta, "recibos")
         self.pdv = a3.PDV(self.arquivo, self.recibos)
         # Cadastro pequeno e controlado, para conferir as contas
-        self.pdv.cadastrar_produto("Caderno", Decimal("15.00"), 20)
-        self.pdv.cadastrar_produto("Caneta", Decimal("3.50"), 50)
-        self.pdv.cadastrar_produto("Mochila", Decimal("89.90"), 8)
+        self.pdv.cadastrar_produto("Diária Fiat Mobi", Decimal("120.00"), 20)
+        self.pdv.cadastrar_produto("Seguro total", Decimal("35.50"), 50)
+        self.pdv.cadastrar_produto("Diária Jeep Compass", Decimal("349.90"), 8)
         self.pdv.cadastrar_cliente("Maria Silva", "529.982.247-25")
         self.pdv.cadastrar_cliente("João Souza", "111.444.777-35")
         self.pdv.cadastrar_vendedor("Carlos")
 
     def venda_simples(self):
         venda = self.pdv.iniciar_venda(1, 1)
-        self.pdv.adicionar_item(venda, 1, 2)   # 2 cadernos de 15,00
-        self.pdv.adicionar_item(venda, 2, 3)   # 3 canetas de 3,50
+        self.pdv.adicionar_item(venda, 1, 2)   # 2 diárias do Mobi de 120,00
+        self.pdv.adicionar_item(venda, 2, 3)   # 3 diárias de seguro de 35,50
         return venda
 
     def test_calculos_da_venda(self):
         venda = self.venda_simples()
-        self.assertEqual(venda.subtotal, Decimal("40.50"))
-        self.assertEqual(venda.imposto, Decimal("10.13"))    # 25% arredondado
-        self.assertEqual(venda.total, Decimal("50.63"))
-        self.assertEqual(venda.comissao, Decimal("2.03"))    # 5% arredondado
+        self.assertEqual(venda.subtotal, Decimal("346.50"))
+        self.assertEqual(venda.imposto, Decimal("86.63"))    # 25% arredondado
+        self.assertEqual(venda.total, Decimal("433.13"))
+        self.assertEqual(venda.comissao, Decimal("17.33"))   # 5% arredondado
 
     def test_baixa_de_estoque_so_ao_finalizar(self):
         venda = self.venda_simples()
         self.assertEqual(self.pdv.produtos[1].estoque, 20)
         self.pdv.finalizar_venda(venda)
         self.assertEqual(self.pdv.produtos[1].estoque, 18)
-        self.assertEqual(self.pdv.vendedores[1].comissao_acumulada, Decimal("2.03"))
+        self.assertEqual(self.pdv.vendedores[1].comissao_acumulada, Decimal("17.33"))
 
     def test_estoque_insuficiente(self):
         venda = self.pdv.iniciar_venda(1, 1)
@@ -58,7 +58,7 @@ class TestPDV(unittest.TestCase):
     def test_remover_item(self):
         venda = self.venda_simples()
         self.pdv.remover_item(venda, 1)
-        self.assertEqual(venda.subtotal, Decimal("10.50"))
+        self.assertEqual(venda.subtotal, Decimal("106.50"))
 
     def test_exemplos_so_com_sistema_vazio(self):
         with self.assertRaises(ValueError):
@@ -113,10 +113,10 @@ class TestPDV(unittest.TestCase):
         self.pdv.finalizar_venda(self.venda_simples())
         reaberto = a3.PDV(self.arquivo, self.recibos)
         self.assertEqual(len(reaberto.vendas), 1)
-        self.assertEqual(reaberto.vendas[0].total, Decimal("50.63"))
+        self.assertEqual(reaberto.vendas[0].total, Decimal("433.13"))
         self.assertEqual(reaberto.produtos[1].estoque, 18)
         self.assertEqual(reaberto._prox_venda, 2)    # numeração continua
-        novo = reaberto.cadastrar_produto("Lápis", Decimal("2"), 10)
+        novo = reaberto.cadastrar_produto("Cadeirinha infantil", Decimal("20"), 10)
         self.assertEqual(novo.codigo, 4)
 
     def test_cadastro_continua_se_nao_conseguir_salvar(self):
@@ -136,7 +136,7 @@ class TestPDV(unittest.TestCase):
         self.assertFalse(os.path.exists(self.arquivo + ".tmp"))
 
     def test_menu_nao_quebra_com_erro_inesperado(self):
-        entradas = iter(["1", "TV", "99999999999999999999999999999", "1", "0"])
+        entradas = iter(["1", "Diária Teste", "99999999999999999999999999999", "1", "0"])
         original = a3.input if hasattr(a3, "input") else None
         a3.input = lambda mensagem="": next(entradas)
         arquivo_original = a3.ARQUIVO_DADOS
